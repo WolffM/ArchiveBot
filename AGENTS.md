@@ -73,9 +73,12 @@ In central mode it follows the lease: see **Central mode**.
 - `ARCHIVEBOT_EVENT_GUILD_ID` / `ARCHIVEBOT_EVENT_CHANNEL_ID` — where webhook-created events land and announce
 - `WEBHOOK_PORT` — defaults to 3004
 
-- `ARCHIVEBOT_EMERGENCY_WEBHOOK` — the operator's emergency channel (vault
-  `DISCORD_EMERGENCY_NOTIFICATIONS_WEBHOOK`), for the honeypot's notice; see **Honeypot and verify**.
-  Unset or refused = the notice goes to the guild's #bot-alerts, else the owner by DM.
+- `ARCHIVEBOT_EMERGENCY_WEBHOOK` — the operator's emergency channel, for the honeypot's notice;
+  see **Honeypot and verify**. Unset or refused = the notice goes to the guild's #bot-alerts, else
+  the owner by DM. **The wrapper does not set it yet**: archive-bot's vault key has no grant for
+  `DISCORD_EMERGENCY_NOTIFICATIONS_WEBHOOK`, and mgmt-api's deploy gate refuses a restart onto a
+  mapping the key cannot fetch. To turn it on: `provision-wrapper-key.mjs archive-bot` (needs an
+  agent token, i.e. an operator TOTP), THEN add the mapping to the wrapper.
 
 Telemetry (see **Notifications & telemetry**):
 - `MONITORING_SERVICE_KEY` — monitoring service-tier key. Unset = the ledger mirror is a no-op.
