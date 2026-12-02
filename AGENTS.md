@@ -356,7 +356,9 @@ standby ──lease──▶ reconciling ──store == disk──▶ starting �
   then `state/` with the store winning (a local file that differs or that the store lacks moves
   to `.central/orphans/<stamp>/`, never deleted), then the archive through the change feed
   (cursor in `.central/cursor.json`; records the store gained are fetched into the channel's
-  folder and ingested). **An empty `state/` beside a non-empty local state tree refuses to
+  folder and ingested: `archive.ingestArchiveFiles`, those batches only. Re-reading every batch
+  of a touched guild instead held the takeover unserved for 90 s, issue #41. A failed ingest
+  removes the files it fetched, so the next start fetches them again). **An empty `state/` beside a non-empty local state tree refuses to
   start**: that is a node pointed at the store before the on-node bot synced it.
 - **Writes**: state goes up every 15 s by compare-and-swap with the token, and a file the bot
   removed becomes a tombstone (else the next takeover would bring it back). That 15 s is the

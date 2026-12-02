@@ -14,6 +14,9 @@ const { reconcileState, reconcileArchive, CentralRefusal } = require('../lib/rec
 const { syncState, resetConfirmed } = require('../lib/stateSync');
 const { createHandler } = require('../lib/webhookServer');
 const { startDataListener, KEY } = require('./support/dataListener');
+const sqlite3 = require('sqlite3');
+const { open: sqliteOpen } = require('sqlite');
+const archive = require('../lib/archive');
 
 // One store per test: leases and the change feed are namespace-wide.
 let listener;
@@ -372,7 +375,9 @@ describe('reconcile', () => {
         const ingest = jest.fn(async () => {});
         const first = await reconcileArchive(ds, { root, ingest });
         expect(first.fetched).toBe(2);
-        expect(ingest).toHaveBeenCalledWith(G);
+        // The fetched batch only, in the folder it landed in: never the whole guild.
+        expect(ingest).toHaveBeenCalledTimes(1);
+        expect(ingest).toHaveBeenCalledWith(G, new Map([[`renamed_${CH}`, ['archive_1700000000000.json']]]));
         expect(read(`${G}/renamed_${CH}/archive_1700000000000.json`)).toBe('[{"id":"1"}]');
         expect(read(`${G}/renamed_${CH}/authors_1700000000000.json`)).toBe('{}');
         expect(fs.existsSync(path.join(root, G, `renamed_${CH}`, 'attachments'))).toBe(false);
@@ -383,6 +388,65 @@ describe('reconcile', () => {
         expect(ingest).not.toHaveBeenCalled();
         await ds.put(`${G}/${CH}/batches/1800000000000.json`, '[]', { createOnly: true });
         expect((await reconcileArchive(ds, { root, ingest })).fetched).toBe(1);
+    });
+
+    test('an ingest that fails takes back the files it fetched, so the next start fetches them again', async () => {
+        const ds = store();
+        const G = '1200000000000000103';
+        const CH = '1100000000000000103';
+        await ds.put(`${G}/${CH}/names/general_${CH}`, `general_${CH}`, { createOnly: true });
+        await ds.put(`${G}/${CH}/batches/1700000000000.json`, '[]', { createOnly: true });
+        await ds.put(`${G}/${CH}/authors/1700000000000.json`, '{}', { createOnly: true });
+
+        const failing = jest.fn(async () => { throw new Error('SQLITE_FULL'); });
+        await expect(reconcileArchive(ds, { root, ingest: failing })).rejects.toThrow('SQLITE_FULL');
+        expect(fs.existsSync(path.join(root, G, `general_${CH}`, 'archive_1700000000000.json'))).toBe(false);
+        expect(fs.existsSync(path.join(root, G, `general_${CH}`, 'authors_1700000000000.json'))).toBe(false);
+
+        const ingest = jest.fn(async () => {});
+        expect((await reconcileArchive(ds, { root, ingest })).fetched).toBe(2);
+        expect(ingest).toHaveBeenCalledWith(G, new Map([[`general_${CH}`, ['archive_1700000000000.json']]]));
+    });
+
+    test('a takeover inserts the fetched batches into archive.db and reads no other batch of the guild', async () => {
+        const out = process.env.ARCHIVEBOT_OUTPUT_DIR;
+        const G = '1200000000000000104';
+        const CH = '1100000000000000104';
+        const AUTHOR = '1500000000000000004';
+        const batch = (ms, id) => [
+            JSON.stringify([{ id, createdTimestamp: ms, content: `m${id.slice(-1)}` }]),
+            JSON.stringify({ [AUTHOR]: { id: AUTHOR, username: 'u', msgIds: [id] } }),
+        ];
+        try {
+            // On disk and deliberately NOT in archive.db: a whole-guild ingest would insert it.
+            const [heldArchive, heldAuthors] = batch(1600000000000, '1300000000000000001');
+            fs.mkdirSync(path.join(out, G, `general_${CH}`), { recursive: true });
+            fs.writeFileSync(path.join(out, G, `general_${CH}`, 'archive_1600000000000.json'), heldArchive);
+            fs.writeFileSync(path.join(out, G, `general_${CH}`, 'authors_1600000000000.json'), heldAuthors);
+            await archive.initializeDatabaseIfNeeded(G);
+
+            const ds = store();
+            const [newArchive, newAuthors] = batch(1700000000000, '1300000000000000002');
+            await ds.put(`${G}/${CH}/names/general_${CH}`, `general_${CH}`, { createOnly: true });
+            await ds.put(`${G}/${CH}/batches/1700000000000.json`, newArchive, { createOnly: true });
+            await ds.put(`${G}/${CH}/authors/1700000000000.json`, newAuthors, { createOnly: true });
+
+            const result = await reconcileArchive(ds, {
+                root: out,
+                ingest: async (guildId, files) => {
+                    await archive.initializeDatabaseIfNeeded(guildId);
+                    await archive.ingestArchiveFiles(guildId, files);
+                },
+            });
+            expect(result.fetched).toBe(2);
+            const db = await sqliteOpen({ filename: path.join(out, G, 'archive.db'), driver: sqlite3.Database });
+            const rows = await db.all('SELECT id, author_id, channel_id, archive_file FROM raw_archive ORDER BY id');
+            await db.close();
+            expect(rows).toEqual([{ id: '1300000000000000002', author_id: AUTHOR, channel_id: CH, archive_file: 'archive_1700000000000.json' }]);
+        } finally {
+            fs.rmSync(path.join(out, G), { recursive: true, force: true });
+            fs.rmSync(path.join(out, '.central'), { recursive: true, force: true });
+        }
     });
 
     test('a renamed channel holds records in each of its folders; none is fetched again into another', async () => {

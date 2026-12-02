@@ -643,9 +643,9 @@ async function startCentral() {
             const restored = await restoreFromStore(ds);
             const state = await reconcileState(ds);
             const archived = await reconcileArchive(ds, {
-                ingest: async (guildId) => {
+                ingest: async (guildId, files) => {
                     await archive.initializeDatabaseIfNeeded(guildId);
-                    await archive.ingestOrphanedFiles(guildId);
+                    await archive.ingestArchiveFiles(guildId, files);
                 },
             });
             return { ...restored, ...state, fetched: archived.fetched };
