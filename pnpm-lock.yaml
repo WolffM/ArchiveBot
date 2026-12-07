@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@wolffm/logger':
-        specifier: ^1.4.7
-        version: 1.4.7
+        specifier: ^1.4.8
+        version: 1.4.8
       axios:
         specifier: ^1.13.4
         version: 1.13.4
@@ -897,8 +897,8 @@ packages:
     resolution: {integrity: sha512-Xfe6rpCTxSxfbswi/W/Pz7zp1WWSNn4A0eW4mLkQUewCrXXtMj31lCg+iQyTkh/CkusZSq9eDflu7tjEDXUY6g==}
     engines: {node: '>=v14.0.0', npm: '>=7.0.0'}
 
-  '@wolffm/logger@1.4.7':
-    resolution: {integrity: sha512-sZK3qGVoElWNeO6WYZNJuuVsQLapsVh9JTckCZZ9pKvmvdUH9T3GTeDkBkwljJd71wZ0qfffmcXI/0IIEn8zOA==, tarball: https://npm.pkg.github.com/download/@wolffm/logger/1.4.7/68eb3cb52fd623d90e8c6df04e83ac14e2209675}
+  '@wolffm/logger@1.4.8':
+    resolution: {integrity: sha512-szs2TYvTmlNv+MZdrTy4pBrlEeeWcxNawPbVrsI67iceeUI3biRqotXQ4dES5TcKaNAjlzIKoxpO7joUem/JlQ==, tarball: https://npm.pkg.github.com/download/@wolffm/logger/1.4.8/b151437faa0c59430f91e0e106120253af14eac9}
     engines: {node: '>=18'}
 
   abbrev@1.1.1:
@@ -3405,7 +3405,7 @@ snapshots:
 
   '@vladfrangu/async_event_emitter@2.4.7': {}
 
-  '@wolffm/logger@1.4.7': {}
+  '@wolffm/logger@1.4.8': {}
 
   abbrev@1.1.1:
     optional: true
