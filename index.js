@@ -25,7 +25,9 @@ const stateSync = require('./lib/stateSync');
 const { restoreFromStore } = require('./lib/storeRestore');
 const archive = require('./lib/archive');
 const { Central, centralMode, bootCentral, handleLeaseLost } = require('./lib/central');
-const { reconcileState, reconcileArchive } = require('./lib/reconcile');
+const { reconcileState } = require('./lib/reconcile');
+const archiveCatchUp = require('./lib/archiveCatchUp');
+const { retryUntil } = require('./lib/retry');
 
 const log = createLogger('bot');
 
@@ -233,6 +235,14 @@ client.once('clientReady', async () => {
     if (central) {
         central.serving();
         log.success('serving', central.status());
+        // The archive records the store gained while this node did not hold
+        // the lease, fetched now rather than before login (issue #42).
+        archiveCatchUp.startArchiveCatchUp({
+            ds: DataStore.fromEnv(),
+            enqueue: archiveSweep.enqueue,
+            ingest: ingestFetched,
+            onStatus: (s) => { central.archiveCatchUp = s; },
+        });
     }
 
     // Global commands (visible to everyone)
@@ -532,6 +542,7 @@ module.exports = {
 function stopWriters() {
     scheduler.stopScheduler();
     archiveSweep.stopArchiveSweep();
+    archiveCatchUp.stopArchiveCatchUp();
     archiveImport.stopImporter();
     return stateSync.stopStateSync();
 }
@@ -606,15 +617,31 @@ try {
 // A host missing its state or archive index rebuilds them from the store
 // before anything reads them (lib/storeRestore.js). One that cannot does not
 // start: empty, it would drop every reminder and then overwrite the store's.
+// A store that does not answer is waited out here, not exited on: PM2 would
+// only restart the process into the same read (issue #42).
 async function restore() {
     if (!DataStore.configured()) return;
     const ds = DataStore.fromEnv();
+    let lastWhy = null;
     try {
-        const counts = await restoreFromStore(ds);
+        const counts = await retryUntil(() => restoreFromStore(ds), {
+            onRetry: (err, attempt, delayMs) => {
+                const details = { attempt, retryInS: Math.round(delayMs / 1000) };
+                if (err.message !== lastWhy) log.error('restore_retry', err, details);
+                else log.warn('restoreRetry', { ...details, error: err.message });
+                lastWhy = err.message;
+            },
+        });
         if (Object.values(counts).some(Boolean)) log.success('restoreFromStore', counts);
     } finally {
         ds.close();
     }
+}
+
+// Archive batches fetched from the store go into the guild's archive.db.
+async function ingestFetched(guildId, files) {
+    await archive.initializeDatabaseIfNeeded(guildId);
+    await archive.ingestArchiveFiles(guildId, files);
 }
 
 // New archive batches go up within minutes of the run that wrote them.
@@ -638,17 +665,12 @@ async function startCentral() {
         login,
         reconcile: async (ds) => {
             // A fresh host first gets its state and archive indexes as
-            // on-node; then the store wins for state, and the change feed
-            // brings whatever archive records this node has not seen.
+            // on-node; then the store wins for state. The archive records
+            // this node has not seen come after login (lib/archiveCatchUp.js):
+            // the bot does not need them to serve.
             const restored = await restoreFromStore(ds);
             const state = await reconcileState(ds);
-            const archived = await reconcileArchive(ds, {
-                ingest: async (guildId, files) => {
-                    await archive.initializeDatabaseIfNeeded(guildId);
-                    await archive.ingestArchiveFiles(guildId, files);
-                },
-            });
-            return { ...restored, ...state, fetched: archived.fetched };
+            return { ...restored, ...state };
         },
     });
 }

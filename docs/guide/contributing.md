@@ -38,7 +38,7 @@ exist on disk, rather than silently recreating an empty one.
 | `lib/cardtableMembers.js`     | linked members' **Linked** role and nickname                                                 |
 | `lib/meetingSpace*.js`        | disposable, invite-gated private meeting spaces (category + two channels + role)            |
 | `lib/dataStore.js`            | client for the archive's off-host system of record                                          |
-| `lib/stateSync.js`, `storeRestore.js`, `reconcile.js`, `heldLease.js`, `central.js` | the off-host state sync, restore-on-boot, and hot-standby lease |
+| `lib/stateSync.js`, `storeRestore.js`, `reconcile.js`, `archiveCatchUp.js`, `heldLease.js`, `central.js`, `retry.js` | the off-host state sync, restore-on-boot, and hot-standby lease |
 | `lib/webhookServer.js`        | the HTTP server behind `/api/events/*`, `/api/messages/*`, `/api/discord/*`                 |
 | `lib/ledger.js`               | mirrors activity and failures out to a shared events feed                                   |
 | `utils/logger.js`             | a thin adapter over the shared ecosystem logger, `key=val` lines                            |
@@ -75,7 +75,10 @@ reminder. Losing the lease destroys the Discord client and exits with a
 distinct code so the process manager restarts it as a standby; a clean
 shutdown instead flushes state and hands the lease back so a waiting
 standby can take over immediately. `/health` reports which of these states
-the process is in.
+the process is in. A store that stops answering during startup is waited
+out with backoff while the lease is held, never exited on, and the archive
+records a takeover is missing are fetched after the bot is back on Discord,
+not before.
 
 ## Tests and gates
 

@@ -92,7 +92,7 @@ Other:
 - `HADOKU_DATA_URL` / `HADOKU_SERVICE_KEY` — dataplatform's data endpoint and the bot's service key.
   Both set = the importer runs. Either unset = it doesn't.
 - `ARCHIVEBOT_STATE_STORE` — `local` (default) or `central`. `central` needs both of the above and
-  turns on the lease, the takeover reconcile and the standby; see **Central mode**.
+  turns on the lease, the takeover reconcile, the archive catch-up and the standby; see **Central mode**.
 - `LOG_LEVEL` — `DEBUG|INFO|WARN|ERROR` (case-insensitive), defaults to `INFO`.
   An unrecognised value falls back to `INFO` rather than silencing the service.
 
@@ -295,7 +295,9 @@ state/<path below the output root>                     the bot's working state (
   what is missing: all state when the root has none, a guild's batches plus a rebuilt `archive.db` when
   its channel folders have no db (or the host is fresh), and the import manifest from the store's
   listing. Attachments stay in the store. It asks the store only when something is missing, so a whole
-  host starts with the endpoint down; a host missing something it cannot fetch exits and PM2 retries.
+  host starts with the endpoint down. A host missing something it cannot fetch waits and retries
+  in-process (backoff 5 s doubling to 5 min, `lib/retry.js`, logged `event=restore_retry`) rather
+  than exiting: PM2 would only restart it into the same read (issue #42).
 - `lib/archiveImport.js` copies local files up, 30 s after start, every 10 min while the key is
   unbound, then daily, and within 2 min of every archive run (`requestSoon`). Every PUT sends its sha256 (the store refuses a mismatch), so `uploaded`/`same`
   in `Output/import/manifest.jsonl` is a store-verified byte match. A key holding other bytes is a
@@ -352,14 +354,25 @@ standby ──lease──▶ reconciling ──store == disk──▶ starting �
   `standby`, `reconciling`, `starting` read as waiting in hadoku_site's `leaseRole`; `refused`,
   `failed`, `lost` are faults). Active: 200 `{status: "ok", commit, discord, central: {state:
   "active", holder, committed_s_ago}}`. `committed_s_ago` counts from the last clean state pass.
+  While the archive catch-up has not finished, active also carries `archive_catchup: {state:
+  "pending", error?, attempts?}`; while a reconcile read is being retried, `reason` names it.
 - **Takeover reconcile** (`lib/reconcile.js`), before login: `storeRestore` first (a fresh host),
   then `state/` with the store winning (a local file that differs or that the store lacks moves
-  to `.central/orphans/<stamp>/`, never deleted), then the archive through the change feed
-  (cursor in `.central/cursor.json`; records the store gained are fetched into the channel's
-  folder and ingested: `archive.ingestArchiveFiles`, those batches only. Re-reading every batch
-  of a touched guild instead held the takeover unserved for 90 s, issue #41. A failed ingest
-  removes the files it fetched, so the next start fetches them again). **An empty `state/` beside a non-empty local state tree refuses to
-  start**: that is a node pointed at the store before the on-node bot synced it.
+  to `.central/orphans/<stamp>/`, never deleted). **An empty `state/` beside a non-empty local
+  state tree refuses to start** (a CentralRefusal: the process exits): that is a node pointed at
+  the store before the on-node bot synced it. **Any other failure is waited out under the lease**
+  (`central.reconcile`, backoff 5 s doubling to 5 min, `event=reconcile_retry`), state
+  `reconciling` with `reason`: a store that does not answer is an outage, and exiting only had
+  PM2 restart the bot into the same read every two minutes (issue #42, dataplatform#204).
+- **Archive catch-up** (`lib/archiveCatchUp.js`), AFTER login, on `clientReady`: the archive
+  through the change feed (cursor in `.central/cursor.json`; records the store gained are fetched
+  into the channel's folder and ingested: `archive.ingestArchiveFiles`, those batches only.
+  Re-reading every batch of a touched guild instead held the takeover unserved for 90 s, issue
+  #41. A failed ingest removes the files it fetched, so the next attempt fetches them again).
+  Nothing the bot serves needs those records first, so one the store cannot serve no longer keeps
+  it off Discord (issue #42). Each attempt runs in the archive queue (`archiveSweep.enqueue`),
+  never beside an archive run; a failed one is retried with the same backoff
+  (`event=archive_catch_up`), and the cursor moves only on success.
 - **Writes**: state goes up every 15 s by compare-and-swap with the token, and a file the bot
   removed becomes a tombstone (else the next takeover would bring it back). That 15 s is the
   state's loss bound. Archive batches go up within 2 min of the run that wrote them
