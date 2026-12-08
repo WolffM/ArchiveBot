@@ -28,7 +28,7 @@ For CHANNEL type, use `channel_types: [2, 13]` to filter to voice/stage channels
 ## External dependencies
 
 - Discord API via discord.js
-- Deploy: `.github/workflows/deploy.yml` → repository dispatch to `WolffM/hadoku_site`
+- Deploy: `.github/workflows/deploy.yml`, once CI passes on `main` → repository dispatch to `WolffM/hadoku_site`
 - `hosting.json` — the bot's hosting request to hadoku-fleet-manager. It names no node: the fleet
   places it, so nothing here records where it runs. Ask instead: `fleet hosting-placement archivebot`
   lists the primary and standby nodes, and `/health` `central.holder` on either names the copy that

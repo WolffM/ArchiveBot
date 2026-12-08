@@ -1,18 +1,35 @@
 name: Deploy to PM2
 
 on:
-  push:
-    branches:
-      - main
-  workflow_dispatch: # Allow manual trigger
+  # After CI, never beside it: a commit is deployed once its checks have
+  # answered, and only the commit they answered for.
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  # A manual run deploys this branch's head with no gate.
+  workflow_dispatch:
 
+# One deploy at a time, and none is ever cancelled: a run killed between its
+# request and its report leaves a restart nobody recorded. A newer pending run
+# replaces an older pending one, so the latest commit wins. A run that will not
+# deploy (CI was red) takes a group of its own, so it cannot push a real deploy
+# out of the one pending slot.
 concurrency:
-  group: deploy
-  cancel-in-progress: true
+  group: ${{ (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success') && 'deploy-archive-bot' || format('deploy-archive-bot-skip-{0}', github.run_id) }}
+  cancel-in-progress: false
+
+permissions:
+  actions: read # this workflow's own runs and their artifacts (deploy-decide)
+  contents: read # the compare API
 
 jobs:
   deploy:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ${{ fromJSON(vars.CI_RUNNER) }}
+    # A few seconds of work; the limit covers repo-action's own two minutes of
+    # retries. Passed to report-job below, so a timeout reports as a failure.
+    timeout-minutes: 10
     steps:
       - name: Mark the start, so the reported duration is real
         run: echo "JOB_STARTED_AT=$(date -u +%s)" >> "$GITHUB_ENV"
@@ -20,12 +37,27 @@ jobs:
       # hadoku_site is told through mgmt-api with this repo's own service key
       # (hadoku-actions/repo-action), so this repo holds no token that can
       # write to hadoku_site. A refused or unanswered notify fails this job.
+      # Which commit, and whether anything it serves changed since the last
+      # deploy this workflow asked for. Under workflow_run `github.sha` is the
+      # branch head when the run was created, not the commit CI passed.
+      - name: Decide whether this commit deploys
+        id: decide
+        uses: WolffM/hadoku-actions/deploy-decide@v1
+
       - name: Ask hadoku_site to redeploy archive-bot
+        if: steps.decide.outputs.deploy == 'true'
         uses: WolffM/hadoku-actions/repo-action@v1
         with:
           verb: notify
-          body: '{"event_type":"redeploy_service","client_payload":{"service":"archive-bot","sha":"${{ github.sha }}"}}'
+          body: '{"event_type":"redeploy_service","client_payload":{"service":"archive-bot","sha":"${{ steps.decide.outputs.sha }}"}}'
           service-key: ${{ secrets.KEY_SERVICE_ARCHIVEBOT }}
+
+      # What the next run compares against. Only after the request succeeded.
+      - name: Record the deploy
+        if: steps.decide.outputs.deploy == 'true'
+        uses: WolffM/hadoku-actions/deploy-decide/record@v1
+        with:
+          sha: ${{ steps.decide.outputs.sha }}
 
       # A red run is seen by nobody unless it says so itself: nothing polls
       # these repos. `always()` so RECOVERIES report too -- without the success
@@ -38,3 +70,4 @@ jobs:
           job-name: ArchiveBot:deploy
           service-key: ${{ secrets.KEY_SERVICE_ARCHIVEBOT }}
           started-at: ${{ env.JOB_STARTED_AT }}
+          timeout-minutes: 10
