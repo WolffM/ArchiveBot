@@ -25,7 +25,8 @@ to share a name never collide.
 **Weekly, without asking.** Every server the bot is in is archived once a
 week (`lib/archiveSweep.js`), and a server it joins is archived the moment it
 arrives. Nothing is posted about it unless the server already had a status
-channel; otherwise the run is only written to the bot's log.
+channel, and even there only once a month (the first weekly run of the
+month); every other run is only written to the bot's log.
 
 **What it does not do.** It does not archive voice, and threads are not called
 out separately from their parent channel.

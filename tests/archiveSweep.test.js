@@ -142,6 +142,43 @@ describe('runSweep', () => {
         await sweep.runSweep();
 
         expect(archive).toHaveBeenCalledWith(expect.objectContaining({ id: CHECKMATE }), null, undefined);
+        expect(sweep.loadState().statusPosted).toEqual({});
+    });
+
+    test('posts in a status channel once a calendar month, the other weekly runs only log', async () => {
+        writeScheduled(CHECKMATE, [{ id: 8, channelId: STATUS_CHANNEL, active: true, action: 'archive_server' }]);
+        sweep.retireArchiveReminders([CHECKMATE]);
+        const archive = jest.fn(async () => counts);
+        const c = client([guild(CHECKMATE, 'checkmate')]);
+        start(c, archive);
+
+        await sweep.runSweep();
+        expect(archive.mock.calls[0][1].id).toBe(STATUS_CHANNEL);
+        expect(sweep.loadState().statusPosted[CHECKMATE]).toBeDefined();
+
+        await sweep.runSweep();
+        expect(archive.mock.calls[1][1]).toBeNull();
+        expect(c.channels.fetch).toHaveBeenCalledTimes(1);
+
+        // Last posted in an earlier month: the next sweep posts again.
+        const state = sweep.loadState();
+        fs.writeFileSync(outputPath('archive-sweep.json'), JSON.stringify({
+            ...state, statusPosted: { [CHECKMATE]: '2000-01-31T23:59:00.000Z' },
+        }));
+        await sweep.runSweep();
+        expect(archive.mock.calls[2][1].id).toBe(STATUS_CHANNEL);
+    });
+});
+
+describe('statusDue', () => {
+    test('due with no previous post, not again in the same UTC month, due in the next', () => {
+        const state = { statusPosted: { [CHECKMATE]: '2026-12-01T00:30:00.000Z' } };
+        expect(sweep.statusDue({ statusPosted: {} }, CHECKMATE, new Date('2026-12-08T00:00:00Z'))).toBe(true);
+        expect(sweep.statusDue(state, CHECKMATE, new Date('2026-12-31T23:59:59Z'))).toBe(false);
+        expect(sweep.statusDue(state, CHECKMATE, new Date('2027-01-01T00:00:00Z'))).toBe(true);
+        expect(sweep.statusDue(state, CHECKMATE, new Date('2027-12-02T00:00:00Z'))).toBe(true);
+        // Before stamps every sweep posted, so the last sweep stands in for one.
+        expect(sweep.statusDue({ lastRun: '2026-12-01T00:30:00.000Z', statusPosted: {} }, CHECKMATE, new Date('2026-12-08T00:00:00Z'))).toBe(false);
     });
 });
 

@@ -267,6 +267,9 @@ incremental. The sweep, a join and `/archiveserver` share one queue: never two a
   reminder have one (the reminder's channel). Every other guild — hadoku.me and Cardtable are
   public — gets no message; its progress is only logged. `archiveServer(guild, null)` posts nothing,
   and a status post that fails stops the posting, not the archive.
+- **Monthly, not weekly.** A status channel hears from the sweep once a calendar month (UTC): its
+  first sweep that month posts, and `statusPosted` in `archive-sweep.json` stamps it. The other
+  weekly runs are only logged. `/archiveserver` run by hand always posts where it was run.
 - **`archive_server` is retired.** At start, before the scheduler, every active reminder with that
   action is deactivated (`retired` set on the item) and its channel recorded as the status channel.
   `executeAction('archive_server')` only logs, and `/schedule add` no longer offers it.
