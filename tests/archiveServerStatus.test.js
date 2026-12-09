@@ -42,6 +42,28 @@ test('a status channel that refuses a post stops the posting, not the archive', 
     for (const ch of g.channels.cache.values()) expect(ch.messages.fetch).toHaveBeenCalled();
 });
 
+test('summaryOnly posts the closing summary line alone, and still saves by default', async () => {
+    const status = { id: 'status', send: jest.fn().mockResolvedValue({}) };
+    const g = guild();
+
+    const result = await archive.archiveServer(g, status, { summaryOnly: true });
+
+    expect(result).toEqual({ total: 2, archived: 0, skipped: 2, errors: 0 });
+    expect(status.send).toHaveBeenCalledTimes(1);
+    expect(status.send.mock.calls[0][0]).toMatch(/^Archive complete: 0 archived, 2 skipped/);
+    for (const ch of g.channels.cache.values()) expect(ch.messages.fetch).toHaveBeenCalled();
+});
+
+test('without summaryOnly it posts the start line as well as the summary', async () => {
+    const status = { id: 'status', send: jest.fn().mockResolvedValue({}) };
+
+    await archive.archiveServer(guild(), status);
+
+    const posts = status.send.mock.calls.map(([text]) => text);
+    expect(posts[0]).toMatch(/^Starting server archive/);
+    expect(posts[posts.length - 1]).toMatch(/^Archive complete/);
+});
+
 test('a reminder still carrying archive_server does not start a run', async () => {
     const channel = { id: 'c', guild: guild(), send: jest.fn() };
     await archive.executeAction('archive_server', channel);

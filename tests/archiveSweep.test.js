@@ -92,6 +92,7 @@ describe('runSweep', () => {
         const [checkmateCall, cardtableCall] = archive.mock.calls;
         expect(checkmateCall[0].id).toBe(CHECKMATE);
         expect(checkmateCall[1].id).toBe(STATUS_CHANNEL);
+        expect(checkmateCall[2]).toEqual({ summaryOnly: true });
         expect(cardtableCall[0].id).toBe(CARDTABLE);
         expect(cardtableCall[1]).toBeNull();
         expect(c.channels.fetch).toHaveBeenCalledTimes(1);
@@ -141,7 +142,7 @@ describe('runSweep', () => {
 
         await sweep.runSweep();
 
-        expect(archive).toHaveBeenCalledWith(expect.objectContaining({ id: CHECKMATE }), null, undefined);
+        expect(archive).toHaveBeenCalledWith(expect.objectContaining({ id: CHECKMATE }), null, { summaryOnly: true });
         expect(sweep.loadState().statusPosted).toEqual({});
     });
 
