@@ -16,3 +16,13 @@ allowBuilds:
 minimumReleaseAge: 10080
 minimumReleaseAgeExclude:
   - '@wolffm/*'
+
+# tar is reached only at install time, and only when sqlite3 has no prebuilt
+# binary for the host and node-gyp unpacks the Node headers. sqlite3 6 asks for
+# tar 7 and node-gyp 12, and every tar 7.x carries open advisories fixed only in
+# 8.0.2 (issue #45). node-gyp 12 cannot unpack with tar 8 ("extract needs input
+# or file"); node-gyp 13 is the release that asks for tar 8 itself. Drop both
+# once sqlite3 asks for them.
+overrides:
+  tar: ^8.0.2
+  node-gyp: ^13.2.0
