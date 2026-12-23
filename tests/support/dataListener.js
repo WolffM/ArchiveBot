@@ -21,6 +21,11 @@ async function startDataListener({ parent = os.tmpdir() } = {}) {
             cwd: root,
             env: {
                 PATH: process.env.PATH,
+                // The floor guards the production volume (config.toml: 15 GiB free),
+                // not the client contract tested here. The scratch store sits on
+                // /tmp, a 16 GiB tmpfs on hokon, so with it on every PUT over the
+                // exempt size is refused 507 DISK_FLOOR.
+                DATAPLATFORM_DATA_FREE_FLOOR_GIB: '0',
                 WHOAMI_TEST_OVERRIDES: JSON.stringify({
                     [KEY]: { tier: 'service', userId: 'u-archivebot', name: 'archivebot-service-key' },
                     [OTHER_KEY]: { tier: 'service', userId: 'u-other', name: 'other-service-key' },
