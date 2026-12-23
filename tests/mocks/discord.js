@@ -493,7 +493,6 @@ module.exports = {
     createMockMessage,
     createMockMember,
     createMockChannel,
-    createMockRole,
     createMockGuild,
     createMockCollection,
     createMockScheduledEvent,
